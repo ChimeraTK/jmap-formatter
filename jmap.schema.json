@@ -32,7 +32,7 @@
     },
     "addressSpace": {
       "type": "object",
-      "description": "Main hierarchical dictionary of registers/modules. Modules have 'children'; registers have 'address'.",
+      "description": "Main hierarchical dictionary of registers/modules. Modules have 'children'; registers give an 'address', or inherit one from an ancestor.",
       "propertyNames": {
         "description": "Keys must be non-empty.",
         "pattern": "^(?!$).+"
@@ -95,7 +95,7 @@
     },
     "addressSpaceEntry": {
       "type": "object",
-      "description": "A register and/or module. A register has an 'address' (and either a flat 'representation' for scalar/1D registers or 'channels' + 'pitch' for 2D registers). A module has 'children'. Field order: engineeringUnit, description, access, triggeredByInterrupt, numberOfElements, bytesPerElement, pitch, address, representation, then channels/children.",
+      "description": "A register and/or module. A register gives a 'representation' (a 'void' one included) or its own 'address', and either has a flat 'representation' for scalar/1D registers or 'channels' + 'pitch' plus its own 'address' for 2D registers. A module gives neither and has 'children'. Field order: engineeringUnit, description, access, triggeredByInterrupt, numberOfElements, bytesPerElement, pitch, address, representation, then channels/children.",
       "properties": {
         "engineeringUnit": {
           "$ref": "#/definitions/engineeringUnit"
@@ -106,7 +106,7 @@
         "access": {
           "type": "string",
           "enum": ["RO", "RW", "WO"],
-          "description": "RO/WO, or RW (default). Mutually exclusive with 'triggeredByInterrupt'."
+          "description": "RO/WO, or RW (default). Where omitted, inherited from the parent together with 'triggeredByInterrupt'; an own value suppresses that inheritance. Mutually exclusive with an own 'triggeredByInterrupt'."
         },
         "triggeredByInterrupt": {
           "oneOf": [
@@ -120,12 +120,12 @@
               "minLength": 1
             }
           ],
-          "description": "Either a non-empty list of interrupt IDs that trigger this register, e.g. [3, 9, 0], or a non-empty string naming another interrupt register whose resolved id triggers this register. For the id array, the last entry is the raw hardware interrupt (not checked); every preceding entry must resolve through the 'interruptHandler' chain: the first is a top-level key, each following one a 'subhandler' key of the previous entry. A single-entry array like [13] is just the hardware interrupt and needs no handler entry. Implies INTERRUPT/read-only; exclusive with 'access'."
+          "description": "Either a non-empty list of interrupt IDs that trigger this register, e.g. [3, 9, 0], or a non-empty string naming another interrupt register whose resolved id triggers this register. For the id array, the last entry is the raw hardware interrupt (not checked); every preceding entry must resolve through the 'interruptHandler' chain: the first is a top-level key, each following one a 'subhandler' key of the previous entry. A single-entry array like [13] is just the hardware interrupt and needs no handler entry. Implies INTERRUPT/read-only; exclusive with an own 'access'. Where the entry gives neither this member nor an own 'access', the value is inherited from the parent."
         },
         "numberOfElements": {
           "type": "integer",
           "minimum": 0,
-          "description": "Element count. Default: 1."
+          "description": "Element count. Default: 1. Together with 'bytesPerElement', inherited from the parent where the entry omits its whole 'address', gives no 'channels' and has a parent; an own value overrides the inherited one. Every other entry takes its own value, or 1."
         },
         "bytesPerElement": {
           "$ref": "#/definitions/bytesPerElement"
@@ -150,7 +150,7 @@
         },
         "channels": {
           "type": "object",
-          "description": "Channels of a 2D register, keyed by name. When present the register must have a 'pitch'; its 'address' is either given explicitly or inherited from the parent.",
+          "description": "Channels of a 2D register, keyed by name. When present the register must give its own 'address' and a 'pitch'; the channel slices are created at that address.",
           "propertyNames": {
             "description": "Keys must be non-empty.",
             "pattern": "^(?!$).+"
@@ -159,7 +159,7 @@
         },
         "children": {
           "type": "object",
-          "description": "Nested address-space entries (sub-registers or sub-modules). A child without an 'address' inherits the parent's address; its own 'representation' then reinterprets that same address, optionally using 'bitShift'+'width' to form a bit-field of the parent word. Children with an 'address' are independent sub-registers and can themselves have arbitrarily deep nested 'children'.",
+          "description": "Nested address-space entries (sub-registers or sub-modules). A child without an 'address' inherits the whole address of the nearest ancestor that gives one, and with it 'numberOfElements' and 'bytesPerElement' unless it gives 'channels'; its own 'representation' then reinterprets that same address, optionally using 'bitShift'+'width' to form a bit-field of the parent word. A VOID entry passes no address to its children. Children with an 'address' are independent sub-registers and can themselves have arbitrarily deep nested 'children'.",
           "propertyNames": {
             "description": "Keys must be non-empty.",
             "pattern": "^(?!$).+"
@@ -191,7 +191,7 @@
           }
         },
         {
-          "description": "A VOID register is a pure interrupt source: it must have no 'address', and must declare a non-empty 'triggeredByInterrupt'.",
+          "description": "A VOID register is a pure interrupt source: it must give no 'address' of its own and passes no address on to its children. It takes 'triggeredByInterrupt' from an ancestor like any entry and needs none of its own; where none resolves it is a void register without an interrupt.",
           "if": {
             "required": ["representation"],
             "properties": {
@@ -204,17 +204,16 @@
           "then": {
             "properties": {
               "address": false
-            },
-            "required": ["triggeredByInterrupt"]
+            }
           }
         },
         {
-          "description": "A 2D register ('channels' present) needs a 'pitch' and must not combine its channels with a register-level 'selectedBy' (channels are muxed individually). Its 'address' may be given explicitly or inherited from the parent.",
+          "description": "A 2D register ('channels' present) must give its own 'address', needs a 'pitch', and must not combine its channels with a register-level 'selectedBy' (channels are muxed individually).",
           "if": {
             "required": ["channels"]
           },
           "then": {
-            "required": ["pitch"],
+            "required": ["address", "pitch"],
             "properties": {
               "selectedBy": false
             }
@@ -233,17 +232,17 @@
     },
     "address": {
       "type": "object",
-      "description": "Hardware address of a register. An address present in a child entry overrides 'type'/'channel' and/or 'offset' of an inherited address; to inherit the whole parent address, omit this member entirely.",
+      "description": "Hardware address of a register. A present address gives its own 'offset'. In an entry, 'type' and 'channel' may be omitted and are inherited from the parent's address; an own 'type' drops the inherited 'channel', which is then 0, while an own 'channel' is kept whatever the 'type' resolves to. Where no entry above gives an address, 'type' is 'IO' and 'channel' 0. To inherit the whole parent address, omit this member entirely.",
       "properties": {
         "type": {
           "type": "string",
           "enum": ["IO", "DMA"],
-          "description": "'IO' (default) or 'DMA' (internal BAR offset 13)."
+          "description": "'IO' (default) or 'DMA' (internal BAR offset 13). Where omitted, inherited from the parent's address, or 'IO' where no entry above gives one; an own value resets 'channel' to 0 unless the address gives its own 'channel'."
         },
         "channel": {
           "type": "integer",
           "minimum": 0,
-          "description": "Channel/BAR number. Default: 0."
+          "description": "Channel/BAR number. Default: 0. Where omitted, inherited from the parent's address, or 0 where no entry above gives one, unless the address gives its own 'type'."
         },
         "offset": {
           "description": "Offset within the channel: integer or hex string like '0x8000'.",
@@ -272,7 +271,7 @@
     "bytesPerElement": {
       "type": "integer",
       "minimum": 0,
-      "description": "Bytes per element."
+      "description": "Bytes per element. Default: 4. An own value sets the element pitch from its own size; 0 means not given."
     },
     "representation": {
       "type": "object",
