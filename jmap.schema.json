@@ -245,11 +245,30 @@
           "description": "Channel/BAR number. Default: 0. Where omitted, inherited from the parent's address, or 0 where no entry above gives one, unless the address gives its own 'type'."
         },
         "offset": {
-          "description": "Offset within the channel: integer or hex string like '0x8000'.",
-          "oneOf": [
-            { "type": "integer", "minimum": 0 },
-            { "type": "string", "pattern": "^0[xX][0-9a-fA-F]+$" }
-          ]
+          "$ref": "#/definitions/offset"
+        }
+      },
+      "required": ["offset"],
+      "additionalProperties": false,
+      "patternProperties": {
+        "^_": {
+          "description": "Comment; ignored."
+        }
+      }
+    },
+    "offset": {
+      "description": "Offset on a BAR: a non-negative integer or a hex string like '0x8000'.",
+      "oneOf": [
+        { "type": "integer", "minimum": 0 },
+        { "type": "string", "pattern": "^0[xX][0-9a-fA-F]+$" }
+      ]
+    },
+    "secondaryBufferAddress": {
+      "type": "object",
+      "description": "Address of the second (inactive) buffer of a double-buffered register. It gives only an 'offset', which lies on the register's own BAR; a 'type' or 'channel' is invalid.",
+      "properties": {
+        "offset": {
+          "$ref": "#/definitions/offset"
         }
       },
       "required": ["offset"],
@@ -377,7 +396,7 @@
       "description": "Double-buffer config for DAQ registers.",
       "properties": {
         "secondaryBufferAddress": {
-          "$ref": "#/definitions/address"
+          "$ref": "#/definitions/secondaryBufferAddress"
         },
         "enableRegister": {
           "type": "string",
@@ -393,6 +412,7 @@
           "description": "Index inside the control registers."
         }
       },
+      "required": ["secondaryBufferAddress"],
       "additionalProperties": false,
       "patternProperties": {
         "^_": {
